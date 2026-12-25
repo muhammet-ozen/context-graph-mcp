@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Context graph</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --surface-1: #ffffff;
+        --surface-2: #f5f5f5;
+        --surface-3: #e9e9e9;
+        --border: #dddddd;
+        --text-primary: #191919;
+        --text-secondary: #666666;
+        --series-1: #257de0;
+        --edge: #9a9a9a;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --surface-1: #191919;
+          --surface-2: #242424;
+          --surface-3: #303030;
+          --border: #3a3a3a;
+          --text-primary: #efefef;
+          --text-secondary: #9c9c9c;
+          --series-1: #338ced;
+          --edge: #777777;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--surface-1);
+        color: var(--text-primary);
+        font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      button, input { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+      :focus-visible { outline: 2px solid var(--series-1); outline-offset: 1px; }
+
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--border);
+      }
+      header h1 { font-size: 16px; margin: 0; }
+      header .meta { color: var(--text-secondary); flex: 1; min-width: 120px; }
+      .control {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 6px 10px;
+      }
+      button.control:hover { background: var(--surface-3); }
+      #search-box { position: relative; }
+      #search { width: 260px; }
+      #results {
+        position: absolute;
+        z-index: 5;
+        top: calc(100% + 4px);
+        left: 0;
+        right: 0;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+        overflow: hidden;
+      }
+      #results button, .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 7px 10px;
+        border: 0;
+        background: none;
+        text-align: left;
+      }
+      #results button:hover, #results button.active, .row:hover { background: var(--surface-2); }
+      #results .none { padding: 8px 10px; color: var(--text-secondary); }
+
+      main { flex: 1; display: flex; min-height: 0; }
+      #stage { flex: 1; position: relative; min-width: 0; overflow: hidden; }
+      #svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+      #svg.panning { cursor: grabbing; }
+      .edge { stroke: var(--edge); stroke-width: 1.5; fill: none; }
+      .edge.decided_by { stroke-dasharray: 6 4; }
+      .edge.supersedes { stroke-dasharray: 2 4; }
+      .edge.related_to { stroke-dasharray: 10 3 2 3; }
+      .edge-label {
+        fill: var(--text-secondary);
+        font-size: 11px;
+        text-anchor: middle;
+        paint-order: stroke;
+        stroke: var(--surface-1);
+        stroke-width: 4px;
+        display: none;
+      }
+      .edge-label.on { display: block; }
+      .shape { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
+      .superseded .shape { fill: var(--surface-1); stroke: var(--series-1); }
+      .node { cursor: pointer; }
+      .node.selected .shape { stroke: var(--text-primary); stroke-width: 3; }
+      .node text {
+        fill: var(--text-primary);
+        font-size: 12px;
+        text-anchor: middle;
+        paint-order: stroke;
+        stroke: var(--surface-1);
+        stroke-width: 4px;
+      }
+      .node, .edge { transition: opacity 0.15s; }
+      .dim { opacity: 0.12; }
+      .off { display: none; }
+      #arrow path { fill: var(--edge); }
+      .icon { width: 18px; height: 18px; flex: none; }
+
+      .overlay {
+        position: absolute;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      #legend { left: 12px; bottom: 12px; padding: 8px; font-size: 13px; }
+      #legend b { display: block; margin: 2px 6px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); }
+      #legend button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 3px 6px;
+        border: 0;
+        border-radius: 5px;
+        background: none;
+      }
+      #legend button:hover { background: var(--surface-3); }
+      #legend button[aria-pressed='false'] { opacity: 0.4; text-decoration: line-through; }
+      #legend .count { margin-left: auto; padding-left: 12px; color: var(--text-secondary); }
+      #legend .line { display: flex; align-items: center; gap: 8px; padding: 2px 6px; color: var(--text-secondary); }
+      #legend .line svg { width: 28px; height: 12px; }
+      #zoom { right: 12px; bottom: 12px; display: flex; overflow: hidden; }
+      #zoom button { border: 0; background: none; padding: 6px 12px; }
+      #zoom button + button { border-left: 1px solid var(--border); }
+      #zoom button:hover { background: var(--surface-3); }
+      #tooltip { pointer-events: none; max-width: 280px; padding: 7px 10px; font-size: 13px; display: none; }
+      #hint { left: 50%; top: 12px; transform: translateX(-50%); padding: 5px 12px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+      #empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--text-secondary); }
+      [hidden] { display: none !important; }
+
+      #table { display: none; height: 100%; overflow: auto; padding: 4px 16px 16px; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+      th { color: var(--text-secondary); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+      tbody tr { cursor: pointer; }
+      tbody tr:hover { background: var(--surface-2); }
+
+      aside { width: 360px; border-left: 1px solid var(--border); padding: 14px 16px; overflow: auto; }
+      aside h2 { font-size: 17px; margin: 0; flex: 1; overflow-wrap: anywhere; }
+      aside h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin: 18px 0 6px; }
+      aside .head { display: flex; align-items: flex-start; gap: 10px; }
+      aside .head .icon { width: 22px; height: 22px; margin-top: 2px; }
+      aside .sub { color: var(--text-secondary); font-size: 13px; }
+      .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+      .badge { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--text-secondary); }
+      .item { padding: 8px 10px; margin-bottom: 6px; background: var(--surface-2); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .item.instruction { border-left: 3px solid var(--text-primary); }
+      .item small, .row small { display: block; color: var(--text-secondary); font-size: 12px; }
+      .row { border-radius: 6px; padding: 6px 8px; margin: 0 -8px; width: calc(100% + 16px); }
+      .row .text { min-width: 0; }
+      .row .text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .row .tag { margin-left: auto; flex: none; font-size: 12px; color: var(--text-secondary); }
+      @media (max-width: 800px) {
+        main { flex-direction: column; }
+        aside { width: auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--border); }
+        #search { width: 180px; }
+        #hint { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Context graph</h1>
+      <span class="meta" id="meta"></span>
+      <div id="search-box">
+        <input id="search" class="control" type="search" placeholder="Search nodes  ( / )" aria-label="Search nodes" autocomplete="off" />
+        <div id="results" hidden></div>
+      </div>
+      <button id="toggle" class="control" type="button">Table view</button>
+    </header>
+    <main>
+      <div id="stage">
+        <svg id="svg" role="img" aria-label="Node-link diagram of the context graph">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0L10,5L0,10z" />
+            </marker>
+          </defs>
+          <g id="view"><g id="edges"></g><g id="edge-labels"></g><g id="nodes"></g></g>
+        </svg>
+        <div id="table"></div>
+        <div id="hint" class="overlay">Click a node for details · drag to move · scroll to zoom</div>
+        <div id="legend" class="overlay"></div>
+        <div id="zoom" class="overlay">
+          <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" id="zoom-fit">Fit</button>
+          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        </div>
+        <div id="tooltip" class="overlay"></div>
+        <div id="empty" hidden>
+          <div><strong>No nodes yet</strong><br />Nodes appear here once Claude starts saving context.</div>
+        </div>
+      </div>
+      <aside id="panel"></aside>
+    </main>
+    <script id="graph-data" type="application/json">__GRAPH_DATA__</script>
+    <script>
+      (() => {
+        const data = JSON.parse(document.getElementById('graph-data').textContent);
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+        const TYPES = {
+          component: { label: 'Components', path: 'M-11,0a11,11 0 1,0 22,0a11,11 0 1,0 -22,0' },
+          decision: { label: 'Decisions', path: 'M0,-13L13,0L0,13L-13,0z' },
+          constraint: { label: 'Constraints', path: 'M-10,-10h20v20h-20z' },
+          rule: { label: 'Rules', path: 'M0,-13L12.5,9.5H-12.5z' },
+          topic: { label: 'Topics', path: 'M-12,0L-6,-10.5H6L12,0L6,10.5H-6z' },
+        };
+        const LINK_SENTENCE = {
+          depends_on: 'depends on',
+          decided_by: 'is decided by',
+          supersedes: 'supersedes',
+          related_to: 'is related to',
+        };
+        const LINK_TEXT = {
+          depends_on: 'depends on',
+          decided_by: 'decided by',
+          supersedes: 'supersedes',
+          related_to: 'related to',
+        };
+
+        const $ = (id) => document.getElementById(id);
+        const svgEl = (tag, attrs = {}) => {
+          const node = document.createElementNS(SVG_NS, tag);
+          for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+          return node;
+        };
+        const el = (tag, text, className) => {
+          const node = document.createElement(tag);
+          if (text !== undefined) node.textContent = text;
+          if (className) node.className = className;
+          return node;
+        };
+        const icon = (type, status = '') => {
+          const svg = svgEl('svg', { viewBox: '-15 -15 30 30', class: `icon ${status}` });
+          svg.append(svgEl('path', { class: 'shape', d: (TYPES[type] ?? TYPES.topic).path }));
+          return svg;
+        };
+        const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
+        const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+        // Model
+        const projectNames = new Map(data.projects.map((project) => [project.id, project.name]));
+        const nodes = data.nodes.map((node, index) => {
+          const angle = (index / Math.max(data.nodes.length, 1)) * Math.PI * 2;
+          const spread = 60 + 22 * Math.sqrt(data.nodes.length);
+          return {
+            ...node,
+            projectName: node.projectId === null ? 'Global' : (projectNames.get(node.projectId) ?? ''),
+            instructions: node.entries.filter((entry) => entry.kind === 'instruction'),
+            notes: node.entries.filter((entry) => entry.kind !== 'instruction'),
+            links: [],
+            x: Math.cos(angle) * spread,
+            y: Math.sin(angle) * spread,
+            vx: 0,
+            vy: 0,
+            text: [node.title, node.summary, ...node.entries.map((e) => e.content), ...node.anchors.map((a) => a.value)]
+              .join('\n')
+              .toLowerCase(),
+          };
+        });
+        const byId = new Map(nodes.map((node) => [node.id, node]));
+        const links = data.links
+          .filter((link) => byId.has(link.sourceId) && byId.has(link.targetId))
+          .map((link) => ({ ...link, source: byId.get(link.sourceId), target: byId.get(link.targetId) }));
+        for (const link of links) {
+          link.source.links.push(link);
+          link.target.links.push(link);
+        }
+        for (const node of nodes) {
+          // Better-connected nodes are drawn larger.
+          node.scale = 1 + Math.min(node.links.length, 6) * 0.08;
+          node.radius = 15 * node.scale;
+        }
+
+        $('meta').textContent =
+          `${data.project ?? 'All projects'} · ${plural(nodes.length, 'node')} · ${plural(links.length, 'link')} · exported ${data.generatedAt.slice(0, 10)}`;
+        $('empty').hidden = nodes.length > 0;
+        for (const id of ['hint', 'legend', 'zoom']) $(id).hidden = nodes.length === 0;
+
+        // Elements
+        for (const link of links) {
+          link.line = svgEl('line', { class: `edge ${link.type}`, 'marker-end': 'url(#arrow)' });
+          link.label = svgEl('text', { class: 'edge-label' });
+          link.label.textContent = LINK_TEXT[link.type] ?? link.type;
+          $('edges').append(link.line);
+          $('edge-labels').append(link.label);
+        }
+        for (const node of nodes) {
+          node.g = svgEl('g', { class: `node ${node.status}`, tabindex: 0, role: 'button', 'aria-label': node.title });
+          node.g.append(svgEl('path', { class: 'shape', d: (TYPES[node.type] ?? TYPES.topic).path, transform: `scale(${node.scale})` }));
+          const label = svgEl('text', { y: node.radius + 14 });
+          label.textContent = clip(node.title, 30);
+          node.g.append(label);
+          $('nodes').append(node.g);
+        }
+
+        // Layout
+        let alpha = 1;
+        let running = false;
+        const step = () => {
+          for (let i = 0; i < nodes.length; i++) {
+            const a = nodes[i];
+            for (let j = i + 1; j < nodes.length; j++) {
+              const b = nodes[j];
+              let dx = a.x - b.x;
+              let dy = a.y - b.y;
+              const distSq = dx * dx + dy * dy || 1;
+              const force = (34000 / distSq) * alpha;
+              const dist = Math.sqrt(distSq);
+              dx /= dist;
+              dy /= dist;
+              a.vx += dx * force;
+              a.vy += dy * force;
+              b.vx -= dx * force;
+              b.vy -= dy * force;
+            }
+            a.vx -= a.x * 0.008 * alpha;
+            a.vy -= a.y * 0.008 * alpha;
+          }
+          for (const { source, target } of links) {
+            const dx = target.x - source.x;
+            const dy = target.y - source.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            const pull = (dist - 200) * 0.05 * alpha;
+            source.vx += (dx / dist) * pull;
+            source.vy += (dy / dist) * pull;
+            target.vx -= (dx / dist) * pull;
+            target.vy -= (dy / dist) * pull;
+          }
+          for (const node of nodes) {
+            if (node.pinned) {
+              node.vx = node.vy = 0;
+              continue;
+            }
+            node.vx *= 0.8;
+            node.vy *= 0.8;
+            node.x += node.vx;
+            node.y += node.vy;
+          }
+          alpha *= 0.985;
+        };
+        const draw = () => {
+          for (const node of nodes) node.g.setAttribute('transform', `translate(${node.x},${node.y})`);
+          for (const { source, target, line, label } of links) {
+            const dx = target.x - source.x;
+            const dy = target.y - source.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            line.setAttribute('x1', source.x + (dx / dist) * source.radius);
+            line.setAttribute('y1', source.y + (dy / dist) * source.radius);
+            line.setAttribute('x2', target.x - (dx / dist) * target.radius);
+            line.setAttribute('y2', target.y - (dy / dist) * target.radius);
+            label.setAttribute('x', (source.x + target.x) / 2);
+            label.setAttribute('y', (source.y + target.y) / 2 + 4);
+          }
+        };
+        const loop = () => {
+          step();
+          draw();
+          if (alpha > 0.02) requestAnimationFrame(loop);
+          else running = false;
+        };
+        const reheat = (value) => {
+          alpha = Math.max(alpha, value);
+          if (!running) {
+            running = true;
+            requestAnimationFrame(loop);
+          }
+        };
+
+        // Pan and zoom
+        const view = { x: 0, y: 0, k: 1 };
+        const svg = $('svg');
+        const applyView = () => $('view').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+        let animation = 0;
+        const moveView = (target) => {
+          const from = { ...view };
+          const started = performance.now();
+          const run = ++animation;
+          const frame = (now) => {
+            if (run !== animation) return;
+            const t = Math.min(1, (now - started) / 250);
+            const ease = 1 - (1 - t) ** 3;
+            for (const key of ['x', 'y', 'k']) view[key] = from[key] + (target[key] - from[key]) * ease;
+            applyView();
+            if (t < 1) requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        };
+        const fitTarget = () => {
+          const { width, height } = svg.getBoundingClientRect();
+          const shown = nodes.filter((node) => !hiddenTypes.has(node.type));
+          if (!shown.length || !width) return { ...view };
+          const xs = shown.map((n) => n.x);
+          const ys = shown.map((n) => n.y);
+          // Keep the diagram clear of the legend on the left.
+          const inset = width > 800 ? $('legend').offsetWidth + 24 : 0;
+          const k = Math.min(1.3, (width - inset) / (Math.max(...xs) - Math.min(...xs) + 260), height / (Math.max(...ys) - Math.min(...ys) + 200));
+          return {
+            k,
+            x: inset + (width - inset) / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * k,
+            y: height / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * k,
+          };
+        };
+        const zoomBy = (factor, px, py) => {
+          const rect = svg.getBoundingClientRect();
+          px ??= rect.width / 2;
+          py ??= rect.height / 2;
+          const k = Math.min(4, Math.max(0.15, view.k * factor));
+          return { k, x: px - ((px - view.x) / view.k) * k, y: py - ((py - view.y) / view.k) * k };
+        };
+        const centerOn = (node) => {
+          const { width, height } = svg.getBoundingClientRect();
+          if (!width) return;
+          const k = Math.max(view.k, 0.9);
+          moveView({ k, x: width / 2 - node.x * k, y: height / 2 - node.y * k });
+        };
+        svg.addEventListener(
+          'wheel',
+          (event) => {
+            event.preventDefault();
+            const rect = svg.getBoundingClientRect();
+            animation++;
+            // Pinch arrives as ctrl+wheel with small deltas; line-mode wheels report lines, not pixels.
+            const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+            const speed = event.ctrlKey ? 0.015 : 0.004;
+            Object.assign(view, zoomBy(Math.exp(-delta * speed), event.clientX - rect.left, event.clientY - rect.top));
+            applyView();
+          },
+          { passive: false },
+        );
+        // Safari reports pinch as gesture events instead of wheel.
+        let gestureStart = 1;
+        svg.addEventListener('gesturestart', (event) => {
+          event.preventDefault();
+          gestureStart = view.k;
+        });
+        svg.addEventListener('gesturechange', (event) => {
+          event.preventDefault();
+          const rect = svg.getBoundingClientRect();
+          animation++;
+          Object.assign(view, zoomBy((gestureStart * event.scale) / view.k, event.clientX - rect.left, event.clientY - rect.top));
+          applyView();
+        });
+        $('zoom-in').addEventListener('click', () => moveView(zoomBy(1.4)));
+        $('zoom-out').addEventListener('click', () => moveView(zoomBy(1 / 1.4)));
+        $('zoom-fit').addEventListener('click', () => moveView(fitTarget()));
+
+        let drag = null;
+        svg.addEventListener('pointerdown', (event) => {
+          const target = nodes.find((node) => node.g.contains(event.target));
+          drag = { node: target, x: event.clientX, y: event.clientY, moved: false };
+          svg.setPointerCapture(event.pointerId);
+          animation++;
+        });
+        svg.addEventListener('pointermove', (event) => {
+          if (!drag) return;
+          const dx = event.clientX - drag.x;
+          const dy = event.clientY - drag.y;
+          if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+          if (!drag.moved) return;
+          drag.x = event.clientX;
+          drag.y = event.clientY;
+          tooltip.style.display = 'none';
+          if (drag.node) {
+            drag.node.pinned = true;
+            drag.node.x += dx / view.k;
+            drag.node.y += dy / view.k;
+            reheat(0.3);
+          } else {
+            svg.classList.add('panning');
+            view.x += dx;
+            view.y += dy;
+            applyView();
+          }
+        });
+        svg.addEventListener('pointerup', () => {
+          if (drag && !drag.moved) select(drag.node ?? null);
+          if (drag?.node) drag.node.pinned = false;
+          svg.classList.remove('panning');
+          drag = null;
+        });
+
+        // Focus: the hovered node wins over the selected one while the pointer is on it.
+        let selected = null;
+        let hovered = null;
+        let query = '';
+        const hiddenTypes = new Set();
+        const matches = (node) => !query || node.text.includes(query);
+        const refresh = () => {
+          const focus = hovered ?? selected;
+          const near = focus ? new Set(focus.links.flatMap((l) => [l.source, l.target])) : null;
+          for (const node of nodes) {
+            const faded = !matches(node) || (near && node !== focus && !near.has(node));
+            node.g.classList.toggle('dim', Boolean(faded));
+            node.g.classList.toggle('selected', node === selected);
+            node.g.classList.toggle('off', hiddenTypes.has(node.type));
+          }
+          for (const link of links) {
+            const touches = focus && (link.source === focus || link.target === focus);
+            const off = hiddenTypes.has(link.source.type) || hiddenTypes.has(link.target.type);
+            link.line.classList.toggle('dim', Boolean(focus && !touches));
+            link.line.classList.toggle('off', off);
+            link.label.classList.toggle('on', Boolean(touches) && !off);
+          }
+        };
+
+        // Side panel
+        const panel = $('panel');
+        const nodeRow = (node, tag) => {
+          const row = el('button', undefined, 'row');
+          row.type = 'button';
+          const text = el('span', undefined, 'text');
+          text.append(el('div', node.title), el('small', node.summary));
+          row.append(icon(node.type, node.status), text);
+          if (tag) row.append(el('span', tag, 'tag'));
+          row.addEventListener('click', () => select(node, true));
+          return row;
+        };
+        const section = (title, items) => {
+          if (!items.length) return;
+          panel.append(el('h3', `${title} (${items.length})`), ...items);
+        };
+        const renderOverview = () => {
+          const head = el('div', undefined, 'head');
+          head.append(el('h2', data.project ?? 'All projects'));
+          panel.append(head, el('p', 'Pick a node here or in the diagram to read its instructions, notes and links.', 'sub'));
+          for (const [type, { label }] of Object.entries(TYPES)) {
+            section(
+              label,
+              nodes
+                .filter((node) => node.type === type && matches(node))
+                .map((node) => nodeRow(node, node.instructions.length ? plural(node.instructions.length, 'instruction') : '')),
+            );
+          }
+          if (query && !nodes.some(matches)) panel.append(el('p', `Nothing matches “${query}”.`, 'sub'));
+        };
+        const renderNode = (node) => {
+          const head = el('div', undefined, 'head');
+          const close = el('button', '✕', 'control');
+          close.type = 'button';
+          close.title = 'Back to overview (Esc)';
+          close.setAttribute('aria-label', 'Back to overview');
+          close.addEventListener('click', () => select(null));
+          head.append(icon(node.type, node.status), el('h2', node.title), close);
+          const badges = el('div', undefined, 'badges');
+          for (const text of [node.type, node.projectName, node.status]) badges.append(el('span', text, 'badge'));
+          panel.append(head, badges, el('p', node.summary));
+
+          const entry = (item) => {
+            const box = el('div', item.content, `item ${item.kind}`);
+            const verified = item.lastVerifiedAt ? `verified ${item.lastVerifiedAt.slice(0, 10)}` : 'never verified';
+            box.append(el('small', `updated ${item.updatedAt.slice(0, 10)} · ${verified}`));
+            return box;
+          };
+          section('Instructions', node.instructions.map(entry));
+          section('Notes', node.notes.map(entry));
+          section('Anchors', node.anchors.map((anchor) => el('div', `${anchor.kind}: ${anchor.value}`, 'item')));
+          const relation = (link) => {
+            const row = nodeRow(link.source === node ? link.target : link.source);
+            const sentence = `${link.source.title} ${LINK_SENTENCE[link.type] ?? link.type} ${link.target.title}`;
+            row.querySelector('small').textContent = link.note ? `${sentence} — ${link.note}` : sentence;
+            row.title = sentence;
+            return row;
+          };
+          section('Links', node.links.map(relation));
+          if (!node.entries.length) panel.append(el('p', 'No notes or instructions on this node yet.', 'sub'));
+        };
+        const select = (node, center = false) => {
+          selected = node;
+          hovered = null;
+          refresh();
+          panel.replaceChildren();
+          panel.scrollTop = 0;
+          if (node) renderNode(node);
+          else renderOverview();
+          history.replaceState(null, '', node ? `#node-${node.id}` : location.pathname + location.search);
+          if (node && center) {
+            if (tableMode) setTableMode(false);
+            centerOn(node);
+          }
+        };
+
+        // Search
+        const search = $('search');
+        const results = $('results');
+        let found = [];
+        const renderResults = () => {
+          found = query
+            ? nodes
+                .filter(matches)
+                .sort((a, b) => b.title.toLowerCase().includes(query) - a.title.toLowerCase().includes(query))
+                .slice(0, 8)
+            : [];
+          results.replaceChildren();
+          results.hidden = !query;
+          if (query && !found.length) results.append(el('div', 'No matching nodes', 'none'));
+          found.forEach((node, index) => {
+            const row = el('button', undefined, index === 0 ? 'active' : '');
+            row.type = 'button';
+            const text = el('span', undefined, 'text');
+            text.append(el('div', node.title), el('small', `${node.type} · ${node.projectName}`));
+            row.append(icon(node.type, node.status), text);
+            // pointerdown so the pick lands before the input loses focus.
+            row.addEventListener('pointerdown', (event) => {
+              event.preventDefault();
+              pick(node);
+            });
+            results.append(row);
+          });
+        };
+        const pick = (node) => {
+          results.hidden = true;
+          search.blur();
+          select(node, true);
+        };
+        search.addEventListener('input', () => {
+          query = search.value.trim().toLowerCase();
+          renderResults();
+          refresh();
+          renderTable();
+          if (!selected) select(null);
+        });
+        search.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && found.length) pick(found[0]);
+          if (event.key === 'Escape') search.blur();
+        });
+        search.addEventListener('focus', renderResults);
+        search.addEventListener('blur', () => (results.hidden = true));
+        document.addEventListener('keydown', (event) => {
+          if (event.target === search) return;
+          if (event.key === '/') {
+            event.preventDefault();
+            search.focus();
+            search.select();
+          }
+          if (event.key === 'Escape') select(null);
+        });
+
+        // Tooltip and hover highlight
+        const tooltip = $('tooltip');
+        for (const node of nodes) {
+          node.g.addEventListener('pointerenter', () => {
+            if (drag) return;
+            hovered = node;
+            refresh();
+            tooltip.replaceChildren(el('strong', node.title), el('div', `${node.type} · ${node.projectName}`, 'sub'), el('div', node.summary));
+            tooltip.style.display = 'block';
+          });
+          node.g.addEventListener('pointermove', (event) => {
+            const rect = $('stage').getBoundingClientRect();
+            tooltip.style.left = `${Math.min(event.clientX - rect.left + 14, rect.width - 290)}px`;
+            tooltip.style.top = `${event.clientY - rect.top + 14}px`;
+          });
+          node.g.addEventListener('pointerleave', () => {
+            hovered = null;
+            refresh();
+            tooltip.style.display = 'none';
+          });
+          node.g.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              select(node);
+            }
+          });
+        }
+
+        // Table view
+        const renderTable = () => {
+          const table = el('table');
+          const head = el('tr');
+          for (const title of ['Title', 'Type', 'Project', 'Status', 'Instructions', 'Notes', 'Links', 'Summary']) head.append(el('th', title));
+          const thead = el('thead');
+          thead.append(head);
+          const tbody = el('tbody');
+          for (const node of nodes) {
+            if (!matches(node) || hiddenTypes.has(node.type)) continue;
+            const row = el('tr');
+            for (const cell of [node.title, node.type, node.projectName, node.status, node.instructions.length, node.notes.length, node.links.length, node.summary]) {
+              row.append(el('td', String(cell)));
+            }
+            row.addEventListener('click', () => select(node));
+            tbody.append(row);
+          }
+          table.append(thead, tbody);
+          $('table').replaceChildren(table);
+        };
+        let tableMode = false;
+        const setTableMode = (on) => {
+          tableMode = on;
+          $('toggle').textContent = on ? 'Graph view' : 'Table view';
+          svg.style.display = on ? 'none' : 'block';
+          $('table').style.display = on ? 'block' : 'none';
+          for (const id of ['hint', 'zoom']) $(id).hidden = on || nodes.length === 0;
+        };
+        $('toggle').addEventListener('click', () => setTableMode(!tableMode));
+
+        // Legend doubles as a type filter.
+        const legend = $('legend');
+        legend.append(el('b', 'Show'));
+        for (const [type, { label }] of Object.entries(TYPES)) {
+          const count = nodes.filter((node) => node.type === type).length;
+          if (!count) continue;
+          const button = el('button');
+          button.type = 'button';
+          button.setAttribute('aria-pressed', 'true');
+          button.title = `Show or hide ${label.toLowerCase()}`;
+          button.append(icon(type), label, el('span', String(count), 'count'));
+          button.addEventListener('click', () => {
+            const show = hiddenTypes.has(type);
+            if (show) hiddenTypes.delete(type);
+            else hiddenTypes.add(type);
+            button.setAttribute('aria-pressed', String(show));
+            refresh();
+            renderTable();
+          });
+          legend.append(button);
+        }
+        const usedLinkTypes = Object.keys(LINK_TEXT).filter((type) => links.some((link) => link.type === type));
+        if (usedLinkTypes.length) legend.append(el('b', 'Links'));
+        for (const type of usedLinkTypes) {
+          const row = el('div', undefined, 'line');
+          const sample = svgEl('svg', { viewBox: '0 0 28 12' });
+          sample.append(svgEl('line', { class: `edge ${type}`, x1: 1, y1: 6, x2: 27, y2: 6 }));
+          row.append(sample, LINK_TEXT[type]);
+          legend.append(row);
+        }
+
+        // Settle the layout before the first paint, then fit it to the window.
+        for (let i = 0; i < 300 && alpha > 0.02; i++) step();
+        draw();
+        Object.assign(view, fitTarget());
+        applyView();
+        renderTable();
+        // A "#node-<id>" hash opens the page with that node selected.
+        select(byId.get(Number(location.hash.replace('#node-', ''))) ?? null);
+        window.addEventListener('resize', () => {
+          Object.assign(view, fitTarget());
+          applyView();
+        });
+      })();
+    </script>
+  </body>
+</html>
