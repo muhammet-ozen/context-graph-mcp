@@ -15,6 +15,11 @@
         --text-secondary: #666666;
         --series-1: #257de0;
         --edge: #9a9a9a;
+        --c-component: #257de0;
+        --c-decision: #f2a600;
+        --c-constraint: #ec4647;
+        --c-rule: #008a17;
+        --c-topic: #00b894;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -27,6 +32,11 @@
           --text-secondary: #9c9c9c;
           --series-1: #338ced;
           --edge: #777777;
+          --c-component: #338ced;
+          --c-decision: #d28e05;
+          --c-constraint: #eb6263;
+          --c-rule: #0aac23;
+          --c-topic: #00a888;
         }
       }
       * { box-sizing: border-box; }
@@ -104,8 +114,13 @@
         display: none;
       }
       .edge-label.on { display: block; }
-      .shape { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
-      .superseded .shape { fill: var(--surface-1); stroke: var(--series-1); }
+      .t-component { --type-color: var(--c-component); }
+      .t-decision { --type-color: var(--c-decision); }
+      .t-constraint { --type-color: var(--c-constraint); }
+      .t-rule { --type-color: var(--c-rule); }
+      .t-topic { --type-color: var(--c-topic); }
+      .shape { fill: var(--type-color, var(--series-1)); stroke: var(--surface-1); stroke-width: 2; }
+      .superseded .shape { fill: var(--surface-1); stroke: var(--type-color, var(--series-1)); }
       .node { cursor: pointer; }
       .node.selected .shape { stroke: var(--text-primary); stroke-width: 3; }
       .node text {
@@ -225,11 +240,11 @@
         const data = JSON.parse(document.getElementById('graph-data').textContent);
         const SVG_NS = 'http://www.w3.org/2000/svg';
         const TYPES = {
-          component: { label: 'Components', path: 'M-11,0a11,11 0 1,0 22,0a11,11 0 1,0 -22,0' },
-          decision: { label: 'Decisions', path: 'M0,-13L13,0L0,13L-13,0z' },
-          constraint: { label: 'Constraints', path: 'M-10,-10h20v20h-20z' },
-          rule: { label: 'Rules', path: 'M0,-13L12.5,9.5H-12.5z' },
-          topic: { label: 'Topics', path: 'M-12,0L-6,-10.5H6L12,0L6,10.5H-6z' },
+          component: { label: 'Components', scale: 1.3, path: 'M-11,0a11,11 0 1,0 22,0a11,11 0 1,0 -22,0' },
+          decision: { label: 'Decisions', scale: 1.15, path: 'M0,-13L13,0L0,13L-13,0z' },
+          constraint: { label: 'Constraints', scale: 1, path: 'M-10,-10h20v20h-20z' },
+          rule: { label: 'Rules', scale: 0.9, path: 'M0,-13L12.5,9.5H-12.5z' },
+          topic: { label: 'Topics', scale: 0.8, path: 'M-12,0L-6,-10.5H6L12,0L6,10.5H-6z' },
         };
         const LINK_SENTENCE = {
           depends_on: 'depends on',
@@ -256,9 +271,11 @@
           if (className) node.className = className;
           return node;
         };
-        const icon = (type, status = '') => {
-          const svg = svgEl('svg', { viewBox: '-15 -15 30 30', class: `icon ${status}` });
-          svg.append(svgEl('path', { class: 'shape', d: (TYPES[type] ?? TYPES.topic).path }));
+        // sized: draw at the type's relative size, as the legend does.
+        const icon = (type, status = '', sized = false) => {
+          const { path, scale } = TYPES[type] ?? TYPES.topic;
+          const svg = svgEl('svg', { viewBox: '-15 -15 30 30', class: `icon t-${type} ${status}` });
+          svg.append(svgEl('path', { class: 'shape', d: path, transform: `scale(${sized ? scale / 1.3 : 1})` }));
           return svg;
         };
         const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
@@ -293,9 +310,9 @@
           link.target.links.push(link);
         }
         for (const node of nodes) {
-          // Better-connected nodes are drawn larger.
-          node.scale = 1 + Math.min(node.links.length, 6) * 0.08;
-          node.radius = 15 * node.scale;
+          // Size follows the node type.
+          node.scale = (TYPES[node.type] ?? TYPES.topic).scale;
+          node.radius = 14 * node.scale;
         }
 
         $('meta').textContent =
@@ -312,7 +329,7 @@
           $('edge-labels').append(link.label);
         }
         for (const node of nodes) {
-          node.g = svgEl('g', { class: `node ${node.status}`, tabindex: 0, role: 'button', 'aria-label': node.title });
+          node.g = svgEl('g', { class: `node t-${node.type} ${node.status}`, tabindex: 0, role: 'button', 'aria-label': node.title });
           node.g.append(svgEl('path', { class: 'shape', d: (TYPES[node.type] ?? TYPES.topic).path, transform: `scale(${node.scale})` }));
           const label = svgEl('text', { y: node.radius + 14 });
           label.textContent = clip(node.title, 30);
@@ -730,7 +747,7 @@
           button.type = 'button';
           button.setAttribute('aria-pressed', 'true');
           button.title = `Show or hide ${label.toLowerCase()}`;
-          button.append(icon(type), label, el('span', String(count), 'count'));
+          button.append(icon(type, '', true), label, el('span', String(count), 'count'));
           button.addEventListener('click', () => {
             const show = hiddenTypes.has(type);
             if (show) hiddenTypes.delete(type);

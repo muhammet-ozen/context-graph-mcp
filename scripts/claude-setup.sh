@@ -24,7 +24,7 @@ READ_TOOLS='["mcp__context-graph__get_index","mcp__context-graph__search","mcp__
 
 # jq helpers that remove everything this script adds, leaving other settings alone.
 JQ_STRIP='
-  def ours: (.command // "") | test("context-graph-mcp|/hooks/(session-start|pre-tool-use)|Unsaved knowledge for context-graph");
+  def ours: (.command // "") | test("# context-graph-mcp$|127\\.0\\.0\\.1:[0-9]+/hooks/(session-start|pre-tool-use)|Unsaved knowledge for context-graph");
   def strip:
     (if .hooks then
        .hooks |= with_entries(.value |= (map(.hooks = ((.hooks // []) | map(select(ours | not)))) | map(select((.hooks | length) > 0))))
@@ -63,7 +63,9 @@ write_settings() {
   local next
   next="$(mktemp)"
   jq "$@" "${JQ_STRIP}${filter}" "$SETTINGS" > "$next"
-  mv "$next" "$SETTINGS"
+  # Write through the existing file so a symlinked settings.json and its permissions survive.
+  cat "$next" > "$SETTINGS"
+  rm -f "$next"
 }
 
 install() {
