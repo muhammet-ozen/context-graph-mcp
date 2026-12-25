@@ -1,98 +1,110 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# context-graph-mcp
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A local MCP server that gives Claude Code a long-lived memory for your projects. Knowledge is stored as a graph of linked nodes in SQLite, so it survives context compaction and carries over between sessions.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+It is meant for the things you cannot recover by reading the code: decisions and their reasons, constraints, business rules, and "if you touch X, also check Y".
 
-## Description
+## How it works
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- **Nodes** are the things worth remembering: a component, decision, constraint, rule or topic. Each has a title and a one-line summary, and belongs to a project or is global.
+- **Entries** are the content of a node. An entry is either a **note** (background) or an **instruction** (something Claude must follow when it touches that node).
+- **Links** connect nodes with a type: `depends_on`, `decided_by`, `supersedes` or `related_to`. They are what make impact analysis possible.
+- **Anchors** tie a node to something concrete: a file, repo, URL or symbol. A node can have several.
 
-## Project setup
+Three Claude Code hooks make the graph get used without relying on Claude remembering to ask:
 
-```bash
-$ npm install
-```
+| When | What happens |
+|---|---|
+| A session starts, resumes or is compacted | The index of nodes for the current repository is put into context, with the rules for when to save |
+| Before every `Edit` or `Write` | If the file has nodes anchored to it, their instructions, what they rely on and what may be affected are shown to Claude first |
+| Before compaction | The summary is told to keep unsaved decisions under a fixed heading, which the next session start asks Claude to save |
 
-## Compile and run the project
+## Requirements
+
+- Node.js 22.22 or later, with npm 11 (npm 10 can fail to resolve the dependencies; the setup script falls back to npm 11 by itself)
+- [Claude Code](https://claude.com/claude-code)
+- `jq` and `curl`
+
+## Setup
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+git clone https://github.com/muhammet-ozen/context-graph-mcp.git
+cd context-graph-mcp
+scripts/claude-setup.sh install
 ```
 
-## Run tests
+`install` builds the server and then, for your user only:
+
+- adds the three hooks and permission for the four read-only tools to `~/.claude/settings.json` (a backup is kept beside it as `settings.json.context-graph.bak`)
+- registers the server with Claude Code for all your projects
+
+It is safe to run more than once. `scripts/claude-setup.sh status` shows what is set up, and `scripts/claude-setup.sh uninstall` removes everything it added without touching your saved graph.
+
+## Running
+
+Start the server before opening a Claude session:
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm run start:prod
 ```
 
-## Deployment
+Then open Claude Code in any repository and run `/mcp`: `context-graph` should be listed as connected. If the server is not running, the hooks stay silent and the tools are unavailable; nothing else breaks.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+The project name Claude uses is the name of the folder that holds `.git`, so every repository gets its own set of nodes plus the global ones.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Saving is prompted: the five tools that write to the graph ask for approval, so you see everything Claude stores. You can also just tell it to "save this".
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `get_index` | One line per node for a project: id, type, title, summary, instruction count |
+| `search` | Full-text search over titles, summaries, notes and instructions |
+| `get_node` | One node in full: instructions, notes, anchors and direct links |
+| `impact` | From a file or a node, the nodes that may be affected and the nodes it relies on, up to 4 links away |
+| `save_node` | Create a node; returns existing matches instead when a similar title exists |
+| `update_node` | Change a node's fields, status or anchors; archiving replaces deletion |
+| `add_entry` | Add a note or instruction to a node |
+| `update_entry` | Rewrite, archive or mark an entry as verified |
+| `link_nodes` | Create or remove a typed link between two nodes |
+
+## Viewing the graph
+
+With the server running, open <http://127.0.0.1:5555/graph> for an interactive diagram: search, filter by node type, and click a node to read its instructions, notes and links. Add `?project=<name>` to limit it to one project.
+
+<http://127.0.0.1:5555/graph/export> downloads the same page as a single self-contained HTML file that works offline.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `5555` | Port the server listens on. Pass the same value to `claude-setup.sh install`. |
+| `CONTEXT_GRAPH_DB` | `data/graph.db` in this folder | Path of the SQLite database |
+
+The server listens on `127.0.0.1` only and has no authentication, so it is reachable from your own machine and nowhere else. The database is a local file: each person who sets this up has their own graph.
+
+## Development
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+npm run start:dev   # run with reload
+npm test            # unit tests, on an in-memory database
+npm run test:e2e    # end-to-end tests, each file on its own temporary database
+npm run lint
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Built with NestJS, TypeORM and SQLite (`better-sqlite3`, with FTS5 for search) and `@nestjs/mcp`. The schema is created by a migration at startup.
 
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+```
+src/
+├── database/          connection config and migrations
+└── graph/
+    ├── controllers/   /graph page and the /hooks routes
+    ├── entities/      projects, nodes, entries, anchors, links
+    ├── repositories/  all database queries, one class per entity
+    ├── services/      node, link, query, export and hook logic
+    ├── templates/     the graph page
+    └── tools/         the MCP tools and their input schemas
+test/
+├── unit/
+└── e2e/
+```

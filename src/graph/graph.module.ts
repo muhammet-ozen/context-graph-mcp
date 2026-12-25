@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { GraphController } from './controllers/graph.controller.js';
+import { HooksController } from './controllers/hooks.controller.js';
 import { GraphNode } from './entities/graph-node.entity.js';
 import { Link } from './entities/link.entity.js';
 import { NodeAnchor } from './entities/node-anchor.entity.js';
@@ -13,6 +14,7 @@ import { NodeEntryRepository } from './repositories/node-entry.repository.js';
 import { ProjectRepository } from './repositories/project.repository.js';
 import { GraphExportService } from './services/graph-export.service.js';
 import { GraphQueryService } from './services/graph-query.service.js';
+import { HookContextService } from './services/hook-context.service.js';
 import { LinkService } from './services/link.service.js';
 import { NodeViewFactory } from './services/node-view.factory.js';
 import { NodeService } from './services/node.service.js';
@@ -24,7 +26,7 @@ import { GraphWriteTools } from './tools/graph-write.tools.js';
   imports: [
     TypeOrmModule.forFeature([Project, GraphNode, NodeEntry, NodeAnchor, Link]),
   ],
-  controllers: [GraphController],
+  controllers: [GraphController, HooksController],
   providers: [
     ProjectRepository,
     GraphNodeRepository,
@@ -37,6 +39,7 @@ import { GraphWriteTools } from './tools/graph-write.tools.js';
     LinkService,
     GraphQueryService,
     GraphExportService,
+    HookContextService,
     GraphReadTools,
     GraphWriteTools,
   ],
