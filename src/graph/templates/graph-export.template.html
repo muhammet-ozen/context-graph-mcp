@@ -68,7 +68,8 @@
         border-radius: 6px;
         padding: 6px 10px;
       }
-      button.control:hover { background: var(--surface-3); }
+      button.control:hover, a.control:hover { background: var(--surface-3); }
+      a.control { color: inherit; text-decoration: none; }
       #search-box { position: relative; }
       #search { width: 260px; }
       #results {
@@ -208,6 +209,7 @@
         <div id="results" hidden></div>
       </div>
       <button id="toggle" class="control" type="button">Table view</button>
+      <a id="export" class="control" hidden title="Download this graph as one HTML file you can share">Export</a>
     </header>
     <main>
       <div id="stage">
@@ -316,7 +318,7 @@
         }
 
         $('meta').textContent =
-          `${data.project ?? 'All projects'} · ${plural(nodes.length, 'node')} · ${plural(links.length, 'link')} · exported ${data.generatedAt.slice(0, 10)}`;
+          `${data.project ?? 'All projects'} · ${plural(nodes.length, 'node')} · ${plural(links.length, 'link')} · as of ${data.generatedAt.slice(0, 16).replace("T", " ")} UTC`;
         $('empty').hidden = nodes.length > 0;
         for (const id of ['hint', 'legend', 'zoom']) $(id).hidden = nodes.length === 0;
 
@@ -766,6 +768,12 @@
           sample.append(svgEl('line', { class: `edge ${type}`, x1: 1, y1: 6, x2: 27, y2: 6 }));
           row.append(sample, LINK_TEXT[type]);
           legend.append(row);
+        }
+
+        // Export downloads a fresh copy from the server; an exported file is already that copy.
+        if (location.protocol.startsWith('http')) {
+          $('export').href = location.pathname.replace(/\/$/, '') + '/export' + location.search;
+          $('export').hidden = false;
         }
 
         // Settle the layout before the first paint, then fit it to the window.

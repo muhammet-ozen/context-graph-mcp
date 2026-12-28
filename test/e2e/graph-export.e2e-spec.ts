@@ -90,6 +90,7 @@ describe('Graph export (e2e)', () => {
       'Naming rules',
       'Elsewhere',
     ]);
+    expect(response.text).toContain('<a id="export"');
     expect(data.links).toEqual([
       expect.objectContaining({ type: 'depends_on' }),
     ]);
