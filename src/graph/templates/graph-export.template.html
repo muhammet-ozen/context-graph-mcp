@@ -222,12 +222,13 @@
           <g id="view"><g id="edges"></g><g id="edge-labels"></g><g id="nodes"></g></g>
         </svg>
         <div id="table"></div>
-        <div id="hint" class="overlay">Click a node for details · drag to move · scroll to zoom</div>
+        <div id="hint" class="overlay">Click a node for details · drag nodes anywhere · scroll to zoom</div>
         <div id="legend" class="overlay"></div>
         <div id="zoom" class="overlay">
           <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
           <button type="button" id="zoom-fit">Fit</button>
           <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+          <button type="button" id="layout-reset" title="Undo manual positioning and lay the graph out again">Reset layout</button>
         </div>
         <div id="tooltip" class="overlay"></div>
         <div id="empty" hidden>
@@ -489,6 +490,14 @@
         $('zoom-in').addEventListener('click', () => moveView(zoomBy(1.4)));
         $('zoom-out').addEventListener('click', () => moveView(zoomBy(1 / 1.4)));
         $('zoom-fit').addEventListener('click', () => moveView(fitTarget()));
+        // Puts every node back under automatic layout.
+        $('layout-reset').addEventListener('click', () => {
+          for (const node of nodes) node.pinned = false;
+          alpha = 1;
+          for (let i = 0; i < 300 && alpha > 0.02; i++) step();
+          draw();
+          moveView(fitTarget());
+        });
 
         let drag = null;
         svg.addEventListener('pointerdown', (event) => {
@@ -507,10 +516,11 @@
           drag.y = event.clientY;
           tooltip.style.display = 'none';
           if (drag.node) {
+            // A dragged node stays exactly where it is dropped; the others do not move.
             drag.node.pinned = true;
             drag.node.x += dx / view.k;
             drag.node.y += dy / view.k;
-            reheat(0.3);
+            if (!running) draw();
           } else {
             svg.classList.add('panning');
             view.x += dx;
@@ -520,7 +530,6 @@
         });
         svg.addEventListener('pointerup', () => {
           if (drag && !drag.moved) select(drag.node ?? null);
-          if (drag?.node) drag.node.pinned = false;
           svg.classList.remove('panning');
           drag = null;
         });
@@ -700,6 +709,11 @@
             hovered = null;
             refresh();
             tooltip.style.display = 'none';
+          });
+          // Double-click hands a moved node back to the automatic layout.
+          node.g.addEventListener('dblclick', () => {
+            node.pinned = false;
+            reheat(0.5);
           });
           node.g.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' || event.key === ' ') {
