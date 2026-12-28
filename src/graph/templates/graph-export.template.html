@@ -367,7 +367,9 @@
             const dx = target.x - source.x;
             const dy = target.y - source.y;
             const dist = Math.hypot(dx, dy) || 1;
-            const pull = (dist - 200) * 0.05 * alpha;
+            // A hand-placed node can sit far away: its links push when too close but never pull.
+            const stretch = source.pinned || target.pinned ? Math.min(dist - 200, 0) : dist - 200;
+            const pull = stretch * 0.05 * alpha;
             source.vx += (dx / dist) * pull;
             source.vy += (dy / dist) * pull;
             target.vx -= (dx / dist) * pull;
@@ -516,11 +518,11 @@
           drag.y = event.clientY;
           tooltip.style.display = 'none';
           if (drag.node) {
-            // A dragged node stays exactly where it is dropped; the others do not move.
+            // A dragged node stays where it is dropped; the rest of the graph rearranges around it.
             drag.node.pinned = true;
             drag.node.x += dx / view.k;
             drag.node.y += dy / view.k;
-            if (!running) draw();
+            reheat(0.3);
           } else {
             svg.classList.add('panning');
             view.x += dx;
